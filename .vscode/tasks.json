@@ -1,0 +1,87 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "dotnet: restore",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["restore", "${workspaceFolder}/XboxArtSync.sln"],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "dotnet: build release",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "${workspaceFolder}/XboxArtSync.sln", "-c", "Release"],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "dotnet: build debug",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "${workspaceFolder}/XboxArtSync.sln", "-c", "Debug"],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "dotnet: test all",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["test", "${workspaceFolder}/XboxArtSync.sln", "-c", "Release"],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "dotnet: test unit",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["test", "${workspaceFolder}/tests/XboxArtSync.UnitTests/XboxArtSync.UnitTests.csproj", "-c", "Release"],
+      "group": "test",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "dotnet: test integration",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["test", "${workspaceFolder}/tests/XboxArtSync.IntegrationTests/XboxArtSync.IntegrationTests.csproj", "-c", "Release"],
+      "group": "test",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "dotnet: format check",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["format", "${workspaceFolder}/XboxArtSync.sln", "--verify-no-changes"],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "dotnet: verify",
+      "dependsOrder": "sequence",
+      "dependsOn": [
+        "dotnet: format check",
+        "dotnet: build release",
+        "dotnet: test all"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "publish: all Windows artifacts",
+      "type": "process",
+      "command": "pwsh",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/build.ps1"
+      ],
+      "problemMatcher": "$msCompile"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\XboxArtSync.Core\XboxArtSync.Core.csproj" />
+    <ProjectReference Include="..\XboxArtSync.Infrastructure\XboxArtSync.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\Icons\app\XboxArtSync.ico</ApplicationIcon>
+    <AssemblyName>XboxArtSync.Gui</AssemblyName>
+    <RootNamespace>XboxArtSync.Gui</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\Icons\app\XboxArtSync.ico" />
+    <Resource Include="Assets\Icons\normal\16\*.png" />
+    <Resource Include="Assets\Icons\normal\20\*.png" />
+    <Resource Include="Assets\Icons\high-contrast\20\03_apply_selected.png" />
+  </ItemGroup>
+
+</Project>

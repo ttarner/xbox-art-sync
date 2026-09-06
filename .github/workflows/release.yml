@@ -1,0 +1,186 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: true
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore XboxArtSync.sln
+
+      - name: Verify formatting
+        run: dotnet format XboxArtSync.sln --verify-no-changes --no-restore
+
+      - name: Build
+        run: dotnet build XboxArtSync.sln --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test XboxArtSync.sln --configuration Release --no-build
+
+      - name: Publish Windows executables
+        shell: pwsh
+        run: |
+          foreach ($runtime in @('win-x64', 'win-arm64')) {
+            dotnet publish src/XboxArtSync.Cli/XboxArtSync.Cli.csproj `
+              --configuration Release `
+              --runtime $runtime `
+              --self-contained true `
+              -p:PublishSingleFile=true `
+              -p:PublishTrimmed=false `
+              -p:IncludeNativeLibrariesForSelfExtract=true `
+              -p:EnableCompressionInSingleFile=true `
+              --output "artifacts/publish/$runtime/cli"
+
+            dotnet publish src/XboxArtSync.Gui/XboxArtSync.Gui.csproj `
+              --configuration Release `
+              --runtime $runtime `
+              --self-contained true `
+              -p:PublishSingleFile=true `
+              -p:PublishTrimmed=false `
+              -p:IncludeNativeLibrariesForSelfExtract=true `
+              -p:EnableCompressionInSingleFile=true `
+              --output "artifacts/publish/$runtime/gui"
+          }
+
+      - name: Package release assets
+        shell: pwsh
+        run: |
+          $releaseRoot = Join-Path $PWD 'artifacts/release'
+          New-Item -ItemType Directory -Path $releaseRoot -Force | Out-Null
+
+          foreach ($runtime in @('win-x64', 'win-arm64')) {
+            $packageRoot = Join-Path $PWD "artifacts/package/$runtime/XboxArtSync"
+            New-Item -ItemType Directory -Path $packageRoot -Force | Out-Null
+
+            $publishedCli = Join-Path $PWD "artifacts/publish/$runtime/cli/XboxArtSync.exe"
+            $publishedGui = Join-Path $PWD "artifacts/publish/$runtime/gui/XboxArtSync.Gui.exe"
+            Copy-Item $publishedCli -Destination (Join-Path $releaseRoot "XboxArtSync-$runtime.exe") -Force
+            Copy-Item $publishedGui -Destination (Join-Path $releaseRoot "XboxArtSync.Gui-$runtime.exe") -Force
+            Copy-Item $publishedCli -Destination (Join-Path $packageRoot 'XboxArtSync.exe') -Force
+            Copy-Item $publishedGui -Destination (Join-Path $packageRoot 'XboxArtSync.Gui.exe') -Force
+
+            $zipPath = Join-Path $releaseRoot "XboxArtSync-$runtime.zip"
+            Compress-Archive `
+              -Path (Join-Path (Split-Path $packageRoot -Parent) 'XboxArtSync') `
+              -DestinationPath $zipPath `
+              -CompressionLevel Optimal
+          }
+
+          Get-ChildItem $releaseRoot -File |
+            Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "{0}  {1}" -f $_.Hash.ToLowerInvariant(), (Split-Path $_.Path -Leaf) } |
+            Set-Content (Join-Path $releaseRoot 'SHA256SUMS.txt') -Encoding utf8
+
+      - name: Prepare release metadata
+        shell: pwsh
+        run: |
+          $shortSha = "${env:GITHUB_SHA}".Substring(0, 7)
+          $releaseDate = Get-Date -AsUTC -Format 'yyyy.MM.dd'
+          $releaseTag = "$releaseDate-$shortSha"
+          $previousTag = git tag --sort=-creatordate |
+            Where-Object { $_ -ne $releaseTag } |
+            Select-Object -First 1
+          $commitRange = if ($previousTag) { "$previousTag..HEAD" } else { 'HEAD' }
+          $commitSubjects = git log $commitRange --pretty=format:%s
+
+          $features = @()
+          $fixes = @()
+
+          foreach ($subject in $commitSubjects) {
+            if ([string]::IsNullOrWhiteSpace($subject)) { continue }
+
+            if ($subject -match '^(fix|bugfix|hotfix)(\(.+\))?:') {
+              $fixes += "- $subject"
+            }
+            else {
+              $features += "- $subject"
+            }
+          }
+
+          if ($features.Count -eq 0) {
+            $features = @('- Maintenance updates and internal improvements.')
+          }
+          if ($fixes.Count -eq 0) {
+            $fixes = @('- No dedicated fixes in this release.')
+          }
+
+          $bodyLines = @(
+            '## Release notes',
+            '',
+            '- Self-contained CLI and desktop GUI builds for Windows x64 and Windows ARM64.',
+            '- Each architecture is available as standalone executables and a combined zip package.',
+            '- SHA-256 checksums are included in `SHA256SUMS.txt`.',
+            '',
+            "## What's changed",
+            '',
+            '### Features & improvements',
+            $features,
+            '',
+            '### Fixes',
+            $fixes
+          )
+
+          if ($previousTag) {
+            $bodyLines += @(
+              '',
+              '### Full changelog',
+              '',
+              "https://github.com/${env:GITHUB_REPOSITORY}/compare/$previousTag...$releaseTag"
+            )
+          }
+          else {
+            $bodyLines += @('', '### Full changelog', '', 'Initial release.')
+          }
+
+          $bodyPath = Join-Path $PWD 'artifacts/release-notes.md'
+          $bodyLines | Set-Content $bodyPath -Encoding utf8
+
+          "RELEASE_TAG=$releaseTag" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_NAME=XboxArtSync $releaseDate ($shortSha)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_BODY_PATH=$bodyPath" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Create or update GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $assets = Get-ChildItem 'artifacts/release' -File |
+            ForEach-Object { $_.FullName }
+
+          gh release view $env:RELEASE_TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $env:RELEASE_TAG `
+              --title $env:RELEASE_NAME `
+              --notes-file $env:RELEASE_BODY_PATH `
+              --latest
+            gh release upload $env:RELEASE_TAG $assets --clobber
+          }
+          else {
+            gh release create $env:RELEASE_TAG $assets `
+              --title $env:RELEASE_NAME `
+              --notes-file $env:RELEASE_BODY_PATH `
+              --latest
+          }

@@ -1,0 +1,19 @@
+{
+  "dotnet.defaultSolution": "XboxArtSync.sln",
+  "files.exclude": {
+    "**/bin": true,
+    "**/obj": true,
+    ".dotnet": true,
+    "artifacts": true
+  },
+  "search.exclude": {
+    "**/bin": true,
+    "**/obj": true,
+    ".dotnet": true,
+    "artifacts": true
+  },
+  "editor.formatOnSave": true,
+  "[csharp]": {
+    "editor.defaultFormatter": "ms-dotnettools.csharp"
+  }
+}

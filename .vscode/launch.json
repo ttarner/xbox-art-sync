@@ -1,0 +1,65 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "XboxArtSync GUI",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "dotnet: build debug",
+      "program": "${workspaceFolder}/src/XboxArtSync.Gui/bin/Debug/net8.0-windows/XboxArtSync.Gui.dll",
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole",
+      "stopAtEntry": false,
+      "justMyCode": true,
+      "envFile": "${workspaceFolder}/.vscode/.env"
+    },
+    {
+      "name": "XboxArtSync: scan",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "dotnet: build debug",
+      "program": "${workspaceFolder}/src/XboxArtSync.Cli/bin/Debug/net8.0/XboxArtSync.dll",
+      "args": ["scan", "--verbose"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "stopAtEntry": false,
+      "justMyCode": true,
+      "envFile": "${workspaceFolder}/.vscode/.env"
+    },
+    {
+      "name": "XboxArtSync: sync dry-run",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "dotnet: build debug",
+      "program": "${workspaceFolder}/src/XboxArtSync.Cli/bin/Debug/net8.0/XboxArtSync.dll",
+      "args": ["sync", "--dry-run", "--verbose"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "stopAtEntry": false,
+      "justMyCode": true,
+      "envFile": "${workspaceFolder}/.vscode/.env"
+    },
+    {
+      "name": "XboxArtSync: custom command",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "dotnet: build debug",
+      "program": "${workspaceFolder}/src/XboxArtSync.Cli/bin/Debug/net8.0/XboxArtSync.dll",
+      "args": ["${input:command}", "--verbose"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "stopAtEntry": false,
+      "justMyCode": true,
+      "envFile": "${workspaceFolder}/.vscode/.env"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "command",
+      "type": "pickString",
+      "description": "XboxArtSync command",
+      "options": ["scan", "plan", "status"],
+      "default": "scan"
+    }
+  ]
+}
