@@ -59,6 +59,27 @@ public sealed class CoreTests : IDisposable
         Assert.Equal("Rocket League®", item.DiscoveredTitle);
     }
 
+    [Fact]
+    public async Task DiscoversEpicArtworkFromBetaLauncherCache()
+    {
+        const string gameId = "9773aa1aa54f4f7b80e44bef04986cea:530145df28a24424923f5828cc9031a1:Sugar";
+        var cache = Path.Combine(_temp, "epic-cache-beta");
+        var betaRoot = Path.Combine(_temp, "epic-beta-root");
+        var accountDir = Path.Combine(betaRoot, "cache", "prod", "account", "user123");
+        Directory.CreateDirectory(cache);
+        Directory.CreateDirectory(accountDir);
+        await MakePngAsync(Path.Combine(cache, "epic_9773aa1aa54f4f7b80e44bef04986cea_530145df28a24424923f5828cc9031a1_Sugar.png"), 182, 184);
+        await File.WriteAllTextAsync(Path.Combine(accountDir, "library-cache.json"),
+            "{\"items\":[{\"relationshipId\":\"9773aa1aa54f4f7b80e44bef04986cea:530145df28a24424923f5828cc9031a1:Sugar\",\"title\":\"Rocket League®\"}]}");
+
+        var items = await new EpicXboxCacheProvider().DiscoverAsync(cache,
+            new() { EpicManifestDirectory = betaRoot }, default);
+
+        var item = Assert.Single(items);
+        Assert.Equal(new GameIdentity("epic", gameId), item.Identity);
+        Assert.Equal("Rocket League®", item.DiscoveredTitle);
+    }
+
     [Theory]
     [InlineData("epic_9773aa1aa54f4f7b80e44bef04986cea_530145df28a24424923f5828cc9031a1_Sugar.png", true)]
     [InlineData("epic_bad_Sugar.png", false)]
