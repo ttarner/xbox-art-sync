@@ -2,7 +2,11 @@ using System.Text.Json.Serialization;
 
 namespace XboxArtSync.Core;
 
-public enum FitMode { Contain, Cover, Crop, None }
+/// <summary>
+/// How artwork is fitted to the target size. <see cref="Blur"/> keeps the whole image (no cropping) and fills any
+/// leftover space with a blurred, enlarged copy of the same image instead of empty bars.
+/// </summary>
+public enum FitMode { Contain, Cover, Crop, None, Blur }
 public enum SelectionPolicy { Missing, LowResolution, Unmanaged, Always }
 public enum ArtworkProfile { XboxSquare, Poster, Custom }
 
@@ -82,7 +86,9 @@ public sealed record ToolConfiguration
     public int MinimumWidth { get; init; } = 400;
     public int MinimumHeight { get; init; } = 400;
     [JsonConverter(typeof(JsonStringEnumConverter<FitMode>))]
-    public FitMode FitMode { get; init; } = FitMode.Crop;
+    public FitMode FitMode { get; init; } = FitMode.Blur;
+    /// <summary>Use the game's official store artwork (e.g. Steam's library capsule) when available, before community artwork.</summary>
+    public bool PreferOfficialArtwork { get; init; } = true;
     [JsonConverter(typeof(JsonStringEnumConverter<SelectionPolicy>))]
     public SelectionPolicy SelectionPolicy { get; init; } = SelectionPolicy.LowResolution;
     public int MaxConcurrency { get; init; } = 4;
@@ -110,7 +116,7 @@ public static class ArtworkProfileSettings
             TargetHeight = 600,
             MinimumWidth = 400,
             MinimumHeight = 400,
-            FitMode = FitMode.Crop
+            FitMode = FitMode.Blur
         },
         ArtworkProfile.Poster => configuration with
         {
@@ -126,7 +132,9 @@ public static class ArtworkProfileSettings
 
     public static ArtworkProfile Infer(ToolConfiguration configuration)
     {
-        if (Matches(configuration, 600, 600, 400, 400, FitMode.Crop)) return ArtworkProfile.XboxSquare;
+        // Crop is the square profile's pre-Blur fit mode; still recognize it so existing configs keep their profile.
+        if (Matches(configuration, 600, 600, 400, 400, FitMode.Blur) ||
+            Matches(configuration, 600, 600, 400, 400, FitMode.Crop)) return ArtworkProfile.XboxSquare;
         if (Matches(configuration, 600, 900, 400, 600, FitMode.Crop) ||
             Matches(configuration, 600, 900, 400, 600, FitMode.Cover)) return ArtworkProfile.Poster;
         return ArtworkProfile.Custom;

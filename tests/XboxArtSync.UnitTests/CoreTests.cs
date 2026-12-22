@@ -17,16 +17,43 @@ public sealed class CoreTests : IDisposable
     [InlineData("steam_1245620.png", 1245620L)]
     [InlineData("STEAM_2429640.PNG", 2429640L)]
     [InlineData("steam-1091500.PNG", 1091500L)]
+    [InlineData("steam_553850_v2.png", 553850L)]
+    [InlineData("STEAM_3949040_V2.PNG", 3949040L)]
     public void ParsesSteamAppIds(string name, long expected)
     {
         Assert.True(SteamXboxCacheProvider.TryParseAppId(name, out var actual)); Assert.Equal(expected, actual);
     }
 
     [Theory]
+    [InlineData("steam_42.png", 1)]
+    [InlineData("steam_42_v2.png", 2)]
+    [InlineData("steam_42_v10.png", 10)]
+    public void ParsesSteamRevisions(string name, int expected)
+    {
+        Assert.True(SteamXboxCacheProvider.TryParseFileName(name, out var appId, out var revision));
+        Assert.Equal((42L, expected), (appId, revision));
+    }
+
+    [Theory]
     [InlineData("Steam-nope.png")]
     [InlineData("Steam-1.jpg")]
     [InlineData("../Steam-1.png")]
+    [InlineData("steam_1_v.png")]
+    [InlineData("steam_1_v0.png")]
+    [InlineData("steam_1_v2_v3.png")]
     public void RejectsInvalidSteamNames(string name) => Assert.False(SteamXboxCacheProvider.TryParseAppId(name, out _));
+
+    [Fact]
+    public async Task DiscoversVersionedSteamArtworkAndPrefersLatestRevision()
+    {
+        await MakePngAsync(Path.Combine(_temp, "steam_42.png"), 200, 300);
+        await MakePngAsync(Path.Combine(_temp, "steam_42_v2.png"), 400, 600);
+        await MakePngAsync(Path.Combine(_temp, "steam_84_v2.png"), 200, 300);
+        var items = await new SteamXboxCacheProvider().DiscoverAsync(_temp, new(), default);
+        Assert.Collection(items,
+            item => { Assert.Equal(new GameIdentity("steam", "42"), item.Identity); Assert.Equal("steam_42_v2.png", item.FileName); },
+            item => { Assert.Equal(new GameIdentity("steam", "84"), item.Identity); Assert.Equal("steam_84_v2.png", item.FileName); });
+    }
 
     [Fact]
     public async Task DiscoversOnlyCompatiblePngFiles()
@@ -132,7 +159,9 @@ public sealed class CoreTests : IDisposable
 
         var fallback = ranking.Select(game, [portrait], new());
         Assert.Equal(portrait.Id, fallback.Candidate.Id);
-        Assert.Contains("aspect fallback with center crop", fallback.Reasons);
+        Assert.Contains("aspect fallback with blurred backdrop", fallback.Reasons);
+        Assert.Contains("aspect fallback with center crop",
+            ranking.Select(game, [portrait], new() { FitMode = FitMode.Crop }).Reasons);
     }
 
     [Fact]
@@ -140,8 +169,9 @@ public sealed class CoreTests : IDisposable
     {
         var defaults = new ToolConfiguration();
         Assert.Equal(ArtworkProfile.XboxSquare, ArtworkProfileSettings.Infer(defaults));
-        Assert.Equal((600, 600, 400, 400, FitMode.Crop),
+        Assert.Equal((600, 600, 400, 400, FitMode.Blur),
             (defaults.TargetWidth, defaults.TargetHeight, defaults.MinimumWidth, defaults.MinimumHeight, defaults.FitMode));
+        Assert.Equal(ArtworkProfile.XboxSquare, ArtworkProfileSettings.Infer(defaults with { FitMode = FitMode.Crop }));
 
         var poster = ArtworkProfileSettings.Apply(defaults, ArtworkProfile.Poster);
         Assert.Equal(ArtworkProfile.Poster, ArtworkProfileSettings.Infer(poster));
@@ -190,6 +220,36 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public async Task PlannerPrefersOfficialArtworkAndFallsBackToSteamGridDb()
+    {
+        var artwork = new[]
+        {
+            new CachedGameArtwork("two", "steam_2.png", new("steam", "2"), null, "b", 182, 184, 1, default),
+            new CachedGameArtwork("three", "steam_3.png", new("steam", "3"), null, "c", 182, 184, 1, default)
+        };
+        var plan = await new SyncPlanner(new SelectionFakeApi(), new ArtworkRankingService(), new PolicyEvaluator(), new EmptyManifestStore(),
+            new FakeOfficialSource("2")).CreateAsync(artwork, new(), default);
+        var official = plan.Entries.Single(x => x.Identity.Id == "2");
+        Assert.Equal(("https://official/2", "Game 2", SyncPlanner.OfficialArtworkScore, FitMode.Blur),
+            (official.ImageUrl, official.GameTitle, official.RankingScore, official.FitMode));
+        Assert.Equal("https://x/cover", plan.Entries.Single(x => x.Identity.Id == "3").ImageUrl);
+
+        var disabled = await new SyncPlanner(new SelectionFakeApi(), new ArtworkRankingService(), new PolicyEvaluator(), new EmptyManifestStore(),
+            new FakeOfficialSource("2")).CreateAsync(artwork, new() { PreferOfficialArtwork = false }, default);
+        Assert.All(disabled.Entries, entry => Assert.Equal("https://x/cover", entry.ImageUrl));
+    }
+
+    [Fact]
+    public void SquareCropConfigurationIsReplacedWhenMovingToBlur()
+    {
+        var identity = new GameIdentity("steam", "1");
+        var item = new CachedGameArtwork("x", "steam_1_v2.png", identity, null, "replacement", 600, 600, 1, default);
+        var manifest = new BackupManifest(2, "o", default, "1", "x", "b", "original", "replacement", identity, 2, 3, "g", "success")
+        { TargetWidth = 600, TargetHeight = 600, FitMode = FitMode.Crop };
+        Assert.True(new PolicyEvaluator().ShouldReplace(item, new(), manifest));
+    }
+
+    [Fact]
     public void LowResolutionPolicyIsIdempotent()
     {
         var identity = new GameIdentity("steam", "1");
@@ -198,7 +258,7 @@ public sealed class CoreTests : IDisposable
         {
             TargetWidth = 600,
             TargetHeight = 600,
-            FitMode = FitMode.Crop
+            FitMode = FitMode.Blur
         };
         Assert.False(new PolicyEvaluator().ShouldReplace(item, new(), manifest));
         Assert.True(new PolicyEvaluator().ShouldReplace(item with { Sha256 = "regenerated" }, new(), manifest));
@@ -294,6 +354,14 @@ public sealed class CoreTests : IDisposable
             Task.FromResult<IReadOnlyList<ArtworkCandidate>>(gameId == 101
                 ? [new(1, "https://x/small", 100, 100, "en", false, false, 1, [])]
                 : [new(2, "https://x/cover", 600, 900, "en", false, false, 1, [])]);
+    }
+
+    private sealed class FakeOfficialSource(string appIdWithArt) : IOfficialArtworkSource
+    {
+        public Task<ArtworkCandidate?> FindAsync(GameIdentity identity, CancellationToken cancellationToken) =>
+            Task.FromResult(identity.Id == appIdWithArt
+                ? new ArtworkCandidate(0, $"https://official/{identity.Id}", 600, 900, null, false, false, 0, ["official"])
+                : null);
     }
 
     private sealed class EmptyManifestStore : IManifestStore

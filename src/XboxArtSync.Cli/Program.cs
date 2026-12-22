@@ -37,7 +37,9 @@ internal static class XboxArtSyncApp
             .AddSingleton<ILibraryArtworkProvider, EpicXboxCacheProvider>()
             .AddSingleton<LibraryArtworkDiscoveryService>()
             .AddSingleton<IManifestStore, ManifestStore>().AddSingleton<ArtworkRankingService>().AddSingleton<PolicyEvaluator>()
-            .AddSingleton<RestoreService>().AddSingleton<WatchService>();
+            .AddSingleton<RestoreService>().AddSingleton<WatchService>()
+            .AddSingleton<IOfficialArtworkSource>(sp => new SteamOfficialArtworkSource(
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient("steam-cdn")));
         serviceCollection.AddHttpClient();
         var services = serviceCollection.BuildServiceProvider();
         var root = BuildRoot(services);
@@ -114,7 +116,8 @@ internal static class XboxArtSyncApp
         items = Filter(items, only, exclude);
         var client = CreateApi(p, services, config, cacheWrites);
         var planner = new SyncPlanner(client, services.GetRequiredService<ArtworkRankingService>(),
-            services.GetRequiredService<PolicyEvaluator>(), services.GetRequiredService<IManifestStore>());
+            services.GetRequiredService<PolicyEvaluator>(), services.GetRequiredService<IManifestStore>(),
+                services.GetRequiredService<IOfficialArtworkSource>());
         var plan = await planner.CreateAsync(items, config, ct);
         if (output is not null) await WriteJsonFileAsync(output.FullName, plan, ct);
         Write(p, plan, FormatPlan(plan, p.GetValue(Verbose)));
@@ -155,7 +158,8 @@ internal static class XboxArtSyncApp
             items = Filter(items, p.GetValue(only), p.GetValue(exclude) ?? []);
             var client = CreateApi(p, services, config, !p.GetValue(dry));
             var plan = await new SyncPlanner(client, services.GetRequiredService<ArtworkRankingService>(), services.GetRequiredService<PolicyEvaluator>(),
-                services.GetRequiredService<IManifestStore>()).CreateAsync(items, config, ct);
+                services.GetRequiredService<IManifestStore>(),
+                services.GetRequiredService<IOfficialArtworkSource>()).CreateAsync(items, config, ct);
             ReportPlanIssues(plan);
             if (p.GetValue(dry))
             {
@@ -264,7 +268,8 @@ internal static class XboxArtSyncApp
             {
                 var items = await DiscoverAsync(p, services, config, cache, token);
                 var planner = new SyncPlanner(CreateApi(p, services, config, true), services.GetRequiredService<ArtworkRankingService>(),
-                    services.GetRequiredService<PolicyEvaluator>(), services.GetRequiredService<IManifestStore>());
+                    services.GetRequiredService<PolicyEvaluator>(), services.GetRequiredService<IManifestStore>(),
+                services.GetRequiredService<IOfficialArtworkSource>());
                 var plan = await planner.CreateAsync(items, config, token);
                 ReportPlanIssues(plan);
                 await ExecutePlanAsync(p, services, plan, config, false, token);

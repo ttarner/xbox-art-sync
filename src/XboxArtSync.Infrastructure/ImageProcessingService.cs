@@ -21,9 +21,19 @@ public sealed class ImageProcessingService(HttpClient http) : IImageProcessingSe
         await using var limited = new LimitedReadStream(await response.Content.ReadAsStreamAsync(cancellationToken), configuration.MaximumDownloadBytes);
         using var image = await Image.LoadAsync(limited, cancellationToken);
         if ((long)image.Width * image.Height > configuration.MaximumPixelCount) throw new InvalidDataException("Decoded artwork exceeds the pixel limit.");
-        if (!configuration.AllowUpscale && (image.Width < configuration.TargetWidth || image.Height < configuration.TargetHeight))
+        // Blur only needs the image to fit one side of the target; the backdrop covers the rest.
+        var tooSmall = configuration.FitMode == FitMode.Blur
+            ? image.Width < configuration.TargetWidth && image.Height < configuration.TargetHeight
+            : image.Width < configuration.TargetWidth || image.Height < configuration.TargetHeight;
+        if (!configuration.AllowUpscale && tooSmall)
             throw new InvalidDataException("Artwork is smaller than the target and upscaling is disabled.");
         image.Mutate(x => x.AutoOrient());
+        if (configuration.FitMode == FitMode.Blur)
+        {
+            using var composed = ComposeWithBlurredBackdrop(image, configuration.TargetWidth, configuration.TargetHeight);
+            await SaveAndValidateAsync(composed, destination, cancellationToken);
+            return;
+        }
         if (configuration.FitMode != FitMode.None)
         {
             var mode = configuration.FitMode switch
@@ -34,9 +44,32 @@ public sealed class ImageProcessingService(HttpClient http) : IImageProcessingSe
             };
             xResize(image, configuration.TargetWidth, configuration.TargetHeight, mode);
         }
+        await SaveAndValidateAsync(image, destination, cancellationToken);
+    }
+
+    private static async Task SaveAndValidateAsync(Image image, string destination, CancellationToken cancellationToken)
+    {
         await image.SaveAsPngAsync(destination, new PngEncoder { CompressionLevel = PngCompressionLevel.BestCompression }, cancellationToken);
         var check = await Image.IdentifyAsync(destination, cancellationToken) ?? throw new InvalidDataException("Processed PNG validation failed.");
         if (check.Metadata.DecodedImageFormat?.Name != "PNG") throw new InvalidDataException("Processed output is not PNG.");
+    }
+
+    /// <summary>
+    /// Fits the whole image inside the target (nothing is cropped) and fills the remaining space with a darkened,
+    /// blurred copy of the same image scaled to cover the target. An image that already has the target's aspect
+    /// ratio simply fills the canvas.
+    /// </summary>
+    public static Image ComposeWithBlurredBackdrop(Image source, int width, int height)
+    {
+        var canvas = source.Clone(x => x
+            .Resize(new ResizeOptions { Size = new(width, height), Mode = ResizeMode.Crop, Position = AnchorPositionMode.Center })
+            .GaussianBlur(Math.Max(width, height) / 25f)
+            .Brightness(0.6f));
+        using var foreground = source.Clone(x => x
+            .Resize(new ResizeOptions { Size = new(width, height), Mode = ResizeMode.Max }));
+        var position = new Point((width - foreground.Width) / 2, (height - foreground.Height) / 2);
+        canvas.Mutate(x => x.DrawImage(foreground, position, 1f));
+        return canvas;
     }
 
     private static void xResize(Image image, int width, int height, ResizeMode mode) =>

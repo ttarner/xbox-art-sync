@@ -43,7 +43,7 @@ public sealed class SyncIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task SquareProfileCenterCropsPortraitDownload()
+    public async Task CropFitCenterCropsPortraitDownload()
     {
         await using var input = new MemoryStream();
         using (var portrait = new Image<Rgba32>(600, 900, Color.Purple))
@@ -56,11 +56,67 @@ public sealed class SyncIntegrationTests : IDisposable
         var output = Path.Combine(_temp, "square.png");
 
         await new ImageProcessingService(new HttpClient(handler)).ProcessDownloadAsync(
-            "https://cdn.example/poster.png", output, new(), default);
+            "https://cdn.example/poster.png", output, new() { FitMode = FitMode.Crop }, default);
 
         var info = await Image.IdentifyAsync(output);
         Assert.NotNull(info);
         Assert.Equal((600, 600), (info.Width, info.Height));
+    }
+
+    [Fact]
+    public async Task BlurFitKeepsWholePortraitAndFillsSidesWithBackdrop()
+    {
+        // A poster whose "title" is a red band at the very top: a center crop would cut it off.
+        await using var input = new MemoryStream();
+        using (var portrait = new Image<Rgba32>(600, 900, Color.Purple))
+        {
+            for (var y = 0; y < 60; y++)
+                for (var x = 0; x < 600; x++)
+                    portrait[x, y] = Color.Red;
+            await portrait.SaveAsPngAsync(input);
+        }
+        var bytes = input.ToArray();
+        var handler = new DelegateHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+        var output = Path.Combine(_temp, "blur.png");
+
+        await new ImageProcessingService(new HttpClient(handler)).ProcessDownloadAsync(
+            "https://cdn.example/poster.png", output, new() { FitMode = FitMode.Blur }, default);
+
+        using var result = await Image.LoadAsync<Rgba32>(output);
+        Assert.Equal((600, 600), (result.Width, result.Height));
+        Assert.Equal(new Rgba32(255, 0, 0, 255), result[300, 5]);     // title band survives (poster is 400x600, centered)
+        Assert.Equal(Color.Purple.ToPixel<Rgba32>(), result[300, 400]);
+        var side = result[20, 400];                                     // backdrop: darkened image, not a black bar
+        Assert.True(side.R > 20 && side.B > 20 && side.R < 128, $"Unexpected backdrop pixel {side}");
+    }
+
+    [Fact]
+    public async Task SteamOfficialSourceUsesLocalAssetHashThenFallsBack()
+    {
+        var steamRoot = Path.Combine(_temp, "Steam");
+        const string hash = "8e19ddf4d639bfdd03f258279a74fd53d4d90adb";
+        var hashed = Path.Combine(steamRoot, "appcache", "librarycache", "553850", hash);
+        Directory.CreateDirectory(hashed);
+        await File.WriteAllTextAsync(Path.Combine(hashed, "library_capsule.jpg"), "x");
+        Assert.Equal(
+            [$"{SteamOfficialArtworkSource.CdnBase}/553850/{hash}/library_capsule_2x.jpg", $"{SteamOfficialArtworkSource.CdnBase}/553850/library_600x900_2x.jpg"],
+            SteamOfficialArtworkSource.CandidateUrls(553850, steamRoot));
+
+        var requests = new List<string>();
+        var handler = new DelegateHandler(request =>
+        {
+            requests.Add($"{request.Method} {request.RequestUri}");
+            if (request.RequestUri!.AbsolutePath.Contains(hash, StringComparison.Ordinal))
+                return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+            var ok = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
+            ok.Content.Headers.ContentType = new("image/jpeg");
+            return ok;
+        });
+        var source = new SteamOfficialArtworkSource(new HttpClient(handler), steamRoot);
+        var found = await source.FindAsync(new("steam", "553850"), default);
+        Assert.Equal($"{SteamOfficialArtworkSource.CdnBase}/553850/library_600x900_2x.jpg", found?.Url);
+        Assert.All(requests, request => Assert.StartsWith("HEAD ", request, StringComparison.Ordinal));
+        Assert.Null(await source.FindAsync(new("epic", "a:b:c"), default));
     }
 
     [Fact]

@@ -14,6 +14,13 @@ public interface ISteamGridDbClient
     Task<IReadOnlyList<ArtworkCandidate>> GetGridsAsync(long gameId, CancellationToken cancellationToken);
 }
 
+/// <summary>Finds a game's official store artwork, independent of SteamGridDB.</summary>
+public interface IOfficialArtworkSource
+{
+    /// <returns>The official artwork, or <c>null</c> when none is available for this game.</returns>
+    Task<ArtworkCandidate?> FindAsync(GameIdentity identity, CancellationToken cancellationToken);
+}
+
 public interface IImageProcessingService
 {
     Task ProcessDownloadAsync(string url, string destination, ToolConfiguration configuration, CancellationToken cancellationToken);

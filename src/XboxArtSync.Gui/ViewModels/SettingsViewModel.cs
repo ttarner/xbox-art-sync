@@ -124,6 +124,10 @@ public sealed class SettingsViewModel : ViewModelBase
             ApiKey = SaveApiKey && !string.IsNullOrWhiteSpace(ApiKey) ? ApiKey : original.ApiKey
         };
 
+        // The GUI has no fit-mode control, so a named profile also decides the fit mode
+        // (this moves older square configs from Crop to Blur).
+        if (ArtworkProfile != ArtworkProfile.Custom)
+            config = config with { FitMode = ArtworkProfileSettings.Apply(config, ArtworkProfile).FitMode };
         config = config with { ArtworkProfile = ArtworkProfileSettings.Infer(config) };
         ConfigurationService.Validate(config);
         return config;

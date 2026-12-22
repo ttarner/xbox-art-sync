@@ -13,7 +13,15 @@ public sealed partial class SteamXboxCacheProvider : ILibraryArtworkProvider
     {
         if (!Directory.Exists(cacheDirectory)) return [];
         var result = new List<CachedGameArtwork>();
-        foreach (var path in Directory.EnumerateFiles(cacheDirectory, "*.png", SearchOption.TopDirectoryOnly).Order(StringComparer.OrdinalIgnoreCase))
+        // The Xbox app may leave an older revision next to the current one (e.g. steam_42.png and steam_42_v2.png);
+        // only the highest revision is the one it displays.
+        var currentFiles = Directory.EnumerateFiles(cacheDirectory, "*.png", SearchOption.TopDirectoryOnly)
+            .Select(path => (Path: path, Ok: TryParseFileName(Path.GetFileName(path), out var appId, out var revision), AppId: appId, Revision: revision))
+            .Where(x => x.Ok)
+            .GroupBy(x => x.AppId)
+            .Select(g => g.OrderByDescending(x => x.Revision).ThenBy(x => x.Path, StringComparer.OrdinalIgnoreCase).First().Path)
+            .Order(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in currentFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!TryParseIdentity(Path.GetFileName(path), out var identity)) continue;
@@ -29,12 +37,30 @@ public sealed partial class SteamXboxCacheProvider : ILibraryArtworkProvider
         return result;
     }
 
-    public static bool TryParseAppId(string fileName, out long appId)
+    public static bool TryParseAppId(string fileName, out long appId) => TryParseFileName(fileName, out appId, out _);
+
+    /// <summary>
+    /// Parses <c>steam_&lt;appid&gt;.png</c> (revision 1) and the newer Xbox app format
+    /// <c>steam_&lt;appid&gt;_v&lt;n&gt;.png</c> (revision n).
+    /// </summary>
+    public static bool TryParseFileName(string fileName, out long appId, out int revision)
     {
         appId = 0;
+        revision = 0;
         var match = SteamFileRegex().Match(fileName);
-        return match.Success && long.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.None,
-            System.Globalization.CultureInfo.InvariantCulture, out appId) && appId > 0;
+        if (!match.Success || !long.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out appId) || appId <= 0)
+        {
+            appId = 0;
+            return false;
+        }
+        if (!match.Groups[2].Success)
+        {
+            revision = 1;
+            return true;
+        }
+        return int.TryParse(match.Groups[2].Value, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out revision) && revision > 0;
     }
 
     public bool TryParseIdentity(string fileName, out GameIdentity? identity)
@@ -43,6 +69,6 @@ public sealed partial class SteamXboxCacheProvider : ILibraryArtworkProvider
         return identity is not null;
     }
 
-    [GeneratedRegex(@"^steam[-_]([0-9]+)\.png$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^steam[-_]([0-9]+)(?:_v([0-9]+))?\.png$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SteamFileRegex();
 }

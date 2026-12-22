@@ -359,7 +359,9 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         using var apiHttp = new HttpClient();
         var api = new SteamGridDbClient(apiHttp, apiKey, configuration,
             NullLogger<SteamGridDbClient>.Instance, cacheWrites: true);
-        var planner = new SyncPlanner(api, new ArtworkRankingService(), new PolicyEvaluator(), _manifestStore);
+        using var steamCdnHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(configuration.HttpTimeoutSeconds) };
+        var planner = new SyncPlanner(api, new ArtworkRankingService(), new PolicyEvaluator(), _manifestStore,
+            new SteamOfficialArtworkSource(steamCdnHttp));
         _plan = await planner.CreateAsync(_discovered, configuration, cancellationToken);
         _configuration = configuration;
 

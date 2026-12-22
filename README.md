@@ -101,7 +101,8 @@ Configuration is stored at `%APPDATA%\XboxArtSync\config.json` with schema versi
   "targetHeight": 600,
   "minimumWidth": 400,
   "minimumHeight": 400,
-  "fitMode": "Crop",
+  "fitMode": "Blur",
+  "preferOfficialArtwork": true,
   "selectionPolicy": "LowResolution",
   "maxConcurrency": 4,
   "httpTimeoutSeconds": 30,
@@ -117,7 +118,9 @@ Configuration is stored at `%APPDATA%\XboxArtSync\config.json` with schema versi
 
 `librariesDirectory` is the preferred multi-library root setting. `cacheDirectory` remains as a compatibility alias for older configurations; when it points directly to `steam` or `epic`, XboxArtSync automatically uses the parent `ThirdPartyLibraries` directory. `artworkProfile` can be `XboxSquare`, `Poster`, or `Custom`; use `config set profile xbox-square` or the GUI selector to apply all dimensions consistently. Existing 600×900 configurations are recognized as `Poster` and preserved until changed explicitly. New reusable plans use schema version 2 and include `{ library, id }` identities. Generate a new plan after upgrading; existing schema-1 Steam backup manifests are migrated when read.
 
-Image candidates must be static, non-NSFW, and meet minimum dimensions. Ranking first prefers candidates within 8% of the selected profile's aspect ratio, then scores resolution, language, community score, and style deterministically. When no matching ratio exists, it falls back to the best candidate and center-crops it. `crop` and legacy `cover` fill and center-crop; `contain` pads; `none` keeps source dimensions. Tiny images are not upscaled unless `allowUpscale` is enabled.
+For Steam games, XboxArtSync first uses the game's **official Steam library capsule** (the cover shown in the Steam library) when `preferOfficialArtwork` is `true` (the default). It reads the current asset path from Steam's local library cache and downloads the 2x capsule from Steam's public CDN; only the App ID is sent. SteamGridDB is used when Steam has no capsule, for Epic games, and when `preferOfficialArtwork` is `false`.
+
+SteamGridDB candidates must be static, non-NSFW, and meet minimum dimensions. Ranking first prefers candidates within 8% of the selected profile's aspect ratio, then scores resolution, language, community score, and style deterministically. When no matching ratio exists, it falls back to the best candidate and fits it with the configured `fitMode`. `blur` (the square profile's default) keeps the whole image and fills the remaining space with a blurred copy of it, so titles are never cut off and no black bars appear; `crop` and legacy `cover` fill and center-crop; `contain` pads; `none` keeps source dimensions. Tiny images are not upscaled unless `allowUpscale` is enabled.
 
 ## Exit codes
 
@@ -200,7 +203,7 @@ Never paste a real API key into an issue, screenshot, plan, or diagnostic transc
 | Reported message or symptom | Cause and fix |
 |---|---|
 | `No suitable portrait artwork found` or plan issue `no-suitable-artwork` | All returned candidates were animated, NSFW, below the required resolution, excluded by style, or otherwise unsuitable. The game is skipped, other games continue planning, and the command returns exit code `1` instead of crashing. With `allowUpscale: false`, candidates must meet both the minimum and target dimensions. Review the selected profile, target/minimum dimensions, and `excludedStyles`, then rerun `plan --verbose`. High-resolution targets may exclude otherwise useful candidates. |
-| Artwork looks correct in **My games** but narrow in **Recent** | The Xbox App crops artwork in **My games** but displays the full file in the nearly square **Recent** tile. Select the default `xboxSquare` profile (`600×600`), rebuild the plan, and apply it. XboxArtSync detects that the processing format changed and replans already-managed files; a square SteamGridDB candidate is preferred, with a center-cropped fallback when none exists. |
+| Artwork looks correct in **My games** but narrow in **Recent** | The Xbox App crops artwork in **My games** but displays the full file in the nearly square **Recent** tile. Select the default `xboxSquare` profile (`600×600`), rebuild the plan, and apply it. XboxArtSync detects that the processing format changed and replans already-managed files; official Steam artwork is preferred, then a square SteamGridDB candidate, and portrait artwork is fitted with a blurred backdrop instead of being cropped. |
 | Plan issue `unresolved-game` for Epic | XboxArtSync could not obtain the Epic title from a local `.item` manifest or SteamGridDB returned no exact normalized title match. Confirm `%PROGRAMDATA%\Epic\EpicGamesLauncher\Data\Manifests` exists, or set `epicManifestDirectory`. Launch/repair the game in Epic to recreate its manifest. The entry is skipped to prevent incorrect artwork. |
 | `Artwork is smaller than the target and upscaling is disabled` | The selected image meets the minimum threshold but is smaller than `targetWidth`/`targetHeight`. Prefer lowering the target dimensions or choosing stricter minimums. If intentional, set `allowUpscale` to `true` in `config.json`. |
 | `Artwork download exceeds the configured size limit` | The server response exceeds `maximumDownloadBytes`. Prefer another candidate. Increase the limit in `config.json` only when the source is trusted and keep it below the enforced 100 MiB safety maximum. |

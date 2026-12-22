@@ -50,8 +50,11 @@ public sealed class ManifestStore : IManifestStore
     }
 }
 
-public sealed class SyncPlanner(ISteamGridDbClient api, ArtworkRankingService ranking, PolicyEvaluator policy, IManifestStore manifests)
+public sealed class SyncPlanner(ISteamGridDbClient api, ArtworkRankingService ranking, PolicyEvaluator policy, IManifestStore manifests,
+    IOfficialArtworkSource? official = null)
 {
+    public const double OfficialArtworkScore = 100;
+
     public async Task<SyncPlan> CreateAsync(IEnumerable<CachedGameArtwork> artwork, ToolConfiguration config, CancellationToken ct)
     {
         var history = await manifests.ReadAllAsync(ct);
@@ -61,6 +64,22 @@ public sealed class SyncPlanner(ISteamGridDbClient api, ArtworkRankingService ra
         {
             var latest = history.FirstOrDefault(x => x.Identity == item.Identity && x.Status == "success");
             if (!policy.ShouldReplace(item, config, latest)) continue;
+            if (official is not null && config.PreferOfficialArtwork &&
+                await official.FindAsync(item.Identity, ct) is { } officialArt)
+            {
+                // SteamGridDB is only needed for the display title here; official artwork must not depend on it.
+                long gameId = 0;
+                var title = item.DiscoveredTitle ?? item.Identity.ToString();
+                try
+                {
+                    var resolved = await api.ResolveGameAsync(item.Identity, item.DiscoveredTitle, ct);
+                    (gameId, title) = (resolved.SteamGridDbGameId, resolved.Title);
+                }
+                catch (Exception ex) when (ex is GameResolutionException or SteamGridDbException) { }
+                entries.Add(new(item.SourcePath, item.Sha256, item.Identity, gameId, officialArt.Id, title, officialArt.Url,
+                    OfficialArtworkScore, ["official store artwork"], config.TargetWidth, config.TargetHeight, config.FitMode));
+                continue;
+            }
             ResolvedGame game;
             try { game = await api.ResolveGameAsync(item.Identity, item.DiscoveredTitle, ct); }
             catch (GameResolutionException ex)

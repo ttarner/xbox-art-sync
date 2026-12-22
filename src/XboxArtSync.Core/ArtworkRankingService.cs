@@ -36,7 +36,8 @@ public sealed class ArtworkRankingService
         var ratioError = AspectError(c, config);
         var ratioScore = Math.Max(0, 40 * (1 - ratioError));
         reasons.Add($"aspect ratio +{ratioScore:F1}");
-        reasons.Add(usesAspectFallback ? "aspect fallback with center crop" : "preferred aspect match");
+        reasons.Add(!usesAspectFallback ? "preferred aspect match"
+            : config.FitMode == FitMode.Blur ? "aspect fallback with blurred backdrop" : "aspect fallback with center crop");
         var resolutionScore = Math.Min(25, 25d * Math.Min((double)c.Width / config.TargetWidth, (double)c.Height / config.TargetHeight));
         reasons.Add($"resolution +{resolutionScore:F1}");
         var languageScore = string.Equals(c.Language, config.PreferredLanguage, StringComparison.OrdinalIgnoreCase) ? 15 :
