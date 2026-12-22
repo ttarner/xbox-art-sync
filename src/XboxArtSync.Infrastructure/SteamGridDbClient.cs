@@ -40,10 +40,12 @@ public sealed partial class SteamGridDbClient : ISteamGridDbClient
             return new(identity, data.GetProperty("id").GetInt64(), data.GetProperty("name").GetString() ?? $"Steam {appId}");
         }
 
-        if (identity.Library == "epic")
+        if (identity.Library is "epic" or "custom")
         {
             if (string.IsNullOrWhiteSpace(discoveredTitle))
-                throw new GameResolutionException("Epic title could not be read from the local Epic Games Launcher manifests. Set epicManifestDirectory or repair the Epic installation.");
+                throw new GameResolutionException(identity.Library == "epic"
+                    ? "Epic title could not be read from the local Epic Games Launcher manifests. Set epicManifestDirectory or repair the Epic installation."
+                    : "The Xbox app has no title for this manually added game.");
             var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(discoveredTitle))).ToLowerInvariant();
             using var json = await GetJsonAsync($"search/autocomplete/{Uri.EscapeDataString(discoveredTitle)}", $"search-{key}.json", cancellationToken);
             var matches = json.RootElement.GetProperty("data").EnumerateArray().Select(item => new
@@ -56,7 +58,7 @@ public sealed partial class SteamGridDbClient : ISteamGridDbClient
             var match = matches.Where(x => NormalizeTitle(x.Name) == normalized)
                 .OrderByDescending(x => x.Verified).ThenBy(x => x.Id).FirstOrDefault();
             if (match is null)
-                throw new GameResolutionException($"SteamGridDB returned no exact title match for Epic game '{discoveredTitle}'.");
+                throw new GameResolutionException($"SteamGridDB returned no exact title match for {(identity.Library == "epic" ? "Epic" : "manually added")} game '{discoveredTitle}'.");
             return new(identity, match.Id, match.Name);
         }
 
@@ -136,9 +138,9 @@ public sealed partial class SteamGridDbClient : ISteamGridDbClient
         return TimeSpan.FromMilliseconds(Math.Pow(2, attempt) * 500 + Random.Shared.Next(50, 300));
     }
 
-    private static string NormalizeTitle(string value) =>
-        new(value.Normalize().Where(character => char.IsLetterOrDigit(character) || char.IsWhiteSpace(character))
-            .Select(char.ToLowerInvariant).ToArray());
+    internal static string NormalizeTitle(string value) =>
+        string.Join(' ', new string(value.Normalize().Where(character => char.IsLetterOrDigit(character) || char.IsWhiteSpace(character))
+            .Select(char.ToLowerInvariant).ToArray()).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     [LoggerMessage(1, LogLevel.Warning, "Transient SteamGridDB response HTTP {Status}; retrying.")]
     private static partial void LogTransientResponse(ILogger logger, int status, Exception? exception);

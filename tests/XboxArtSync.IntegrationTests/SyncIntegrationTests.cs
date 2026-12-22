@@ -113,10 +113,10 @@ public sealed class SyncIntegrationTests : IDisposable
             return ok;
         });
         var source = new SteamOfficialArtworkSource(new HttpClient(handler), steamRoot);
-        var found = await source.FindAsync(new("steam", "553850"), default);
+        var found = await source.FindAsync(new("steam", "553850"), null, default);
         Assert.Equal($"{SteamOfficialArtworkSource.CdnBase}/553850/library_600x900_2x.jpg", found?.Url);
         Assert.All(requests, request => Assert.StartsWith("HEAD ", request, StringComparison.Ordinal));
-        Assert.Null(await source.FindAsync(new("epic", "a:b:c"), default));
+        Assert.Null(await source.FindAsync(new("epic", "a:b:c"), null, default));
     }
 
     [Fact]
@@ -178,6 +178,86 @@ public sealed class SyncIntegrationTests : IDisposable
         var manifest = Assert.Single(await new ManifestStore().ReadAllAsync(default));
         Assert.Equal(new GameIdentity("steam", "42"), manifest.Identity);
         Assert.Equal(2, manifest.SchemaVersion);
+    }
+
+    [Fact]
+    public async Task EpicOfficialSourceReadsLauncherCatalogsAndPrefersTallBoxArt()
+    {
+        const string ns = "9773aa1aa54f4f7b80e44bef04986cea", item = "530145df28a24424923f5828cc9031a1";
+        var catalog = Path.Combine(_temp, "catalog-cache.json");
+        await File.WriteAllTextAsync(catalog, $$"""
+            { "schemaVersion": 1, "items": {
+              "dlc": { "item": { "id": "dlc", "namespace": "{{ns}}", "title": "Rocket League", "mainGameItem": { "id": "{{item}}" },
+                "categories": [ { "path": "addons" } ],
+                "keyImages": [ { "type": "DieselGameBoxTall", "url": "https://cdn1.epicgames.com/dlc", "width": 9000, "height": 12000 } ] } },
+              "{{item}}": { "item": { "id": "{{item}}", "namespace": "{{ns}}", "title": "Rocket League®", "mainGameItem": null,
+              "categories": [ { "path": "games" }, { "path": "applications" } ],
+              "keyImages": [
+                { "type": "DieselGameBox", "url": "https://cdn1.epicgames.com/wide", "width": 2560, "height": 1440 },
+                { "type": "DieselGameBoxTall", "url": "https://cdn1.epicgames.com/stale-tall", "width": 1200, "height": 1600 },
+                { "type": "DieselGameBoxTall", "url": "https://cdn1.epicgames.com/tall", "width": 600, "height": 800 },
+                { "type": "DieselGameBoxTall", "url": "http://cdn1.epicgames.com/insecure", "width": 2400, "height": 3200 }
+              ] } } } }
+            """);
+        // Legacy launcher: base64-encoded JSON array of catalog items.
+        var legacy = Path.Combine(_temp, "catcache.bin");
+        await File.WriteAllTextAsync(legacy, Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("""
+            [ { "id": "olditem", "namespace": "oldns", "keyImages": [ { "type": "OfferImageTall", "url": "https://cdn1.epicgames.com/legacy", "width": 1200, "height": 1600 } ] } ]
+            """)));
+
+        var requests = new List<string>();
+        var handler = new DelegateHandler(request =>
+        {
+            requests.Add(request.RequestUri!.AbsolutePath);
+            if (request.RequestUri.AbsolutePath == "/stale-tall") return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+            var ok = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
+            ok.Content.Headers.ContentType = new("image/png");
+            return ok;
+        });
+        var source = new EpicOfficialArtworkSource(new HttpClient(handler), catalogFiles: [catalog, legacy]);
+
+        var found = await source.FindAsync(new("epic", $"{ns}:{item}:Sugar"), null, default);
+        Assert.Equal(("https://cdn1.epicgames.com/tall", 600, 800), (found?.Url, found?.Width, found?.Height));
+        Assert.Equal(["/stale-tall", "/tall"], requests);   // largest tall image first; insecure URL never requested
+        Assert.Equal("https://cdn1.epicgames.com/legacy", (await source.FindAsync(new("epic", "oldns:olditem:App"), null, default))?.Url);
+        Assert.Null(await source.FindAsync(new("epic", "unknown:item:App"), null, default));
+        // Games added to the Xbox app by hand are matched by title, against base games only (never the DLC above).
+        Assert.Equal("https://cdn1.epicgames.com/tall", (await source.FindAsync(new("custom", "6177685146903523140"), "  rocket   LEAGUE ", default))?.Url);
+        Assert.Null(await source.FindAsync(new("custom", "1"), "Some Other Game", default));
+        Assert.Null(await source.FindAsync(new("steam", "1"), null, default));
+    }
+
+    [Fact]
+    public async Task CustomLibraryProviderDiscoversHandAddedGamesInsideXboxImageFolderOnly()
+    {
+        var localState = Path.Combine(_temp, "LocalState");
+        var libraries = Path.Combine(localState, "ThirdPartyLibraries");
+        var manifestDirectory = Path.Combine(libraries, "CustomLibraryManagement");
+        var images = Path.Combine(localState, "CustomLibraryManagement", "Images");
+        Directory.CreateDirectory(manifestDirectory); Directory.CreateDirectory(images);
+        var inside = Path.Combine(images, "6177685146903523140.png");
+        var outside = Path.Combine(_temp, "123.png");
+        await MakePngAsync(inside, 512, 512, Color.Red); await MakePngAsync(outside, 512, 512, Color.Red);
+        await File.WriteAllTextAsync(Path.Combine(manifestDirectory, CustomLibraryXboxCacheProvider.ManifestFileName),
+            System.Text.Json.JsonSerializer.Serialize(new
+            {
+                version = 1,
+                gameCache = new Dictionary<string, object>
+                {
+                    ["version"] = 1,
+                    ["a"] = new { id = "a", title = "Rocket League", imagePath = inside },
+                    ["b"] = new { id = "b", title = "Elsewhere", imagePath = outside },
+                    ["c"] = new { id = "c", title = "Traversal", imagePath = Path.Combine(images, "..", "..", "x", "9.png") }
+                }
+            }));
+
+        var provider = new CustomLibraryXboxCacheProvider();
+        var discovery = new LibraryArtworkDiscoveryService([provider]);
+        var found = Assert.Single(await discovery.DiscoverAsync(libraries, new(), "custom", default));
+        Assert.Equal((new GameIdentity("custom", "6177685146903523140"), "Rocket League", inside),
+            (found.Identity, found.DiscoveredTitle, found.SourcePath));
+        Assert.True(discovery.ValidateSource(libraries, inside, found.Identity));
+        Assert.False(discovery.ValidateSource(libraries, outside, new("custom", "123")));
     }
 
     private static async Task MakePngAsync(string path, int width, int height, Color color)

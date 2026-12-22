@@ -16,6 +16,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private readonly ManifestStore _manifestStore = new();
     private readonly SteamXboxCacheProvider _steamProvider = new();
     private readonly EpicXboxCacheProvider _epicProvider = new();
+    private readonly CustomLibraryXboxCacheProvider _customProvider = new();
     private readonly HttpClient _previewHttp = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly LibraryArtworkDiscoveryService _discovery;
 
@@ -51,7 +52,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     public MainViewModel()
     {
-        _discovery = new([_steamProvider, _epicProvider]);
+        _discovery = new([_steamProvider, _epicProvider, _customProvider]);
         FilteredGames = CollectionViewSource.GetDefaultView(Games);
         FilteredGames.Filter = FilterGameItem;
 
@@ -359,9 +360,9 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         using var apiHttp = new HttpClient();
         var api = new SteamGridDbClient(apiHttp, apiKey, configuration,
             NullLogger<SteamGridDbClient>.Instance, cacheWrites: true);
-        using var steamCdnHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(configuration.HttpTimeoutSeconds) };
+        using var officialHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(configuration.HttpTimeoutSeconds) };
         var planner = new SyncPlanner(api, new ArtworkRankingService(), new PolicyEvaluator(), _manifestStore,
-            new SteamOfficialArtworkSource(steamCdnHttp));
+            CompositeOfficialArtworkSource.CreateDefault(officialHttp, configuration));
         _plan = await planner.CreateAsync(_discovered, configuration, cancellationToken);
         _configuration = configuration;
 
@@ -483,7 +484,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         await RunBusyAsync("Restoring original backup…", async cancellationToken =>
         {
-            var service = new RestoreService([_steamProvider, _epicProvider]);
+            var service = new RestoreService([_steamProvider, _epicProvider, _customProvider]);
             var result = await service.RestoreAsync(manifest, force: false, cancellationToken);
             SelectedGame.Status = result.Status + (result.Message is null ? string.Empty : $": {result.Message}");
             if (result.Status == "restored")

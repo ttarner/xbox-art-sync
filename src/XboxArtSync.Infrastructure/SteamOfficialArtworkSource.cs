@@ -13,7 +13,7 @@ public sealed class SteamOfficialArtworkSource(HttpClient http, string? steamRoo
     public const string CdnBase = "https://shared.steamstatic.com/store_item_assets/steam/apps";
     public const int CapsuleWidth = 600, CapsuleHeight = 900;
 
-    public async Task<ArtworkCandidate?> FindAsync(GameIdentity identity, CancellationToken cancellationToken)
+    public async Task<ArtworkCandidate?> FindAsync(GameIdentity identity, string? title, CancellationToken cancellationToken)
     {
         if (identity.Library != "steam" ||
             !long.TryParse(identity.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var appId) || appId <= 0)
@@ -22,7 +22,7 @@ public sealed class SteamOfficialArtworkSource(HttpClient http, string? steamRoo
         foreach (var url in CandidateUrls(appId, steamRoot ?? FindSteamRoot()))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (await ExistsAsync(url, cancellationToken))
+            if (await OfficialArtwork.ExistsAsync(http, url, cancellationToken))
                 return new(0, url, CapsuleWidth, CapsuleHeight, null, false, false, 0, ["official"]);
         }
         return null;
@@ -56,19 +56,6 @@ public sealed class SteamOfficialArtworkSource(HttpClient http, string? steamRoo
         }
         urls.Add($"{CdnBase}/{id}/library_600x900_2x.jpg");
         return urls;
-    }
-
-    private async Task<bool> ExistsAsync(string url, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Head, url);
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            return response.IsSuccessStatusCode &&
-                response.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true;
-        }
-        catch (HttpRequestException) { return false; }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested) { return false; }
     }
 
     private static bool IsAssetHash(string name) =>

@@ -6,6 +6,9 @@ public interface ILibraryArtworkProvider
     string CacheSubdirectory { get; }
     Task<IReadOnlyList<CachedGameArtwork>> DiscoverAsync(string cacheDirectory, ToolConfiguration configuration, CancellationToken cancellationToken);
     bool TryParseIdentity(string fileName, out GameIdentity? identity);
+
+    /// <summary>The only directory this provider's artwork files may live in (used to validate plans and restores).</summary>
+    string GetArtworkDirectory(string librariesDirectory) => Path.Combine(librariesDirectory, CacheSubdirectory);
 }
 
 public interface ISteamGridDbClient
@@ -17,8 +20,9 @@ public interface ISteamGridDbClient
 /// <summary>Finds a game's official store artwork, independent of SteamGridDB.</summary>
 public interface IOfficialArtworkSource
 {
+    /// <param name="title">The title the Xbox app shows, used when the identity alone cannot be looked up (custom games).</param>
     /// <returns>The official artwork, or <c>null</c> when none is available for this game.</returns>
-    Task<ArtworkCandidate?> FindAsync(GameIdentity identity, CancellationToken cancellationToken);
+    Task<ArtworkCandidate?> FindAsync(GameIdentity identity, string? title, CancellationToken cancellationToken);
 }
 
 public interface IImageProcessingService

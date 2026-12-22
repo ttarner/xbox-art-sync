@@ -65,7 +65,7 @@ public sealed class SyncPlanner(ISteamGridDbClient api, ArtworkRankingService ra
             var latest = history.FirstOrDefault(x => x.Identity == item.Identity && x.Status == "success");
             if (!policy.ShouldReplace(item, config, latest)) continue;
             if (official is not null && config.PreferOfficialArtwork &&
-                await official.FindAsync(item.Identity, ct) is { } officialArt)
+                await official.FindAsync(item.Identity, item.DiscoveredTitle, ct) is { } officialArt)
             {
                 // SteamGridDB is only needed for the display title here; official artwork must not depend on it.
                 long gameId = 0;

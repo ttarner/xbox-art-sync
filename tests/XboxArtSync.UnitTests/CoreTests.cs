@@ -358,7 +358,7 @@ public sealed class CoreTests : IDisposable
 
     private sealed class FakeOfficialSource(string appIdWithArt) : IOfficialArtworkSource
     {
-        public Task<ArtworkCandidate?> FindAsync(GameIdentity identity, CancellationToken cancellationToken) =>
+        public Task<ArtworkCandidate?> FindAsync(GameIdentity identity, string? title, CancellationToken cancellationToken) =>
             Task.FromResult(identity.Id == appIdWithArt
                 ? new ArtworkCandidate(0, $"https://official/{identity.Id}", 600, 900, null, false, false, 0, ["official"])
                 : null);

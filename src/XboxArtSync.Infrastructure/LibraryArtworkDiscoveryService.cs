@@ -29,9 +29,10 @@ public sealed class LibraryArtworkDiscoveryService(IEnumerable<ILibraryArtworkPr
 
     public bool ValidateSource(string librariesDirectory, string sourcePath, GameIdentity identity)
     {
-        var provider = _providers.FirstOrDefault(x => x.CacheSubdirectory.Equals(identity.Library, StringComparison.OrdinalIgnoreCase));
+        var provider = _providers.FirstOrDefault(x => x.Name.Equals(identity.Library, StringComparison.OrdinalIgnoreCase) ||
+            x.CacheSubdirectory.Equals(identity.Library, StringComparison.OrdinalIgnoreCase));
         if (provider is null || !provider.TryParseIdentity(Path.GetFileName(sourcePath), out var parsed) || parsed != identity) return false;
-        var expectedDirectory = Path.GetFullPath(Path.Combine(librariesDirectory, provider.CacheSubdirectory));
+        var expectedDirectory = Path.GetFullPath(provider.GetArtworkDirectory(librariesDirectory));
         return Path.GetFullPath(Path.GetDirectoryName(sourcePath)!).Equals(expectedDirectory, StringComparison.OrdinalIgnoreCase);
     }
 }
