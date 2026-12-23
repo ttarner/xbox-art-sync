@@ -21,7 +21,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Resource Include="Assets\Icons\**\*.png" />
+    <Resource Include="Assets\Icons\app\png\*.png" />
     <Resource Include="Assets\Icons\app\XboxArtSync.ico" />
   </ItemGroup>
 

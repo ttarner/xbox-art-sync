@@ -20,14 +20,14 @@ The default library root is `%LOCALAPPDATA%\Packages\Microsoft.GamingApp_8wekyb3
 
 ## Desktop GUI
 
-The GUI exposes the safe synchronization workflow without requiring PowerShell:
+The GUI shows your library as a wall of covers and follows the Windows light or dark theme. It scans the Xbox app's cache on start; scanning is local and makes no network requests.
 
-1. Select **All**, **Steam**, or **Epic Games**, then choose **Scan locally**. Scanning reads local cache metadata and makes no network requests.
-2. Open **Artwork and API settings** to select **Xbox square (600×600)** or **Poster (600×900)** and set the SteamGridDB key, policy, and upscaling preference. The square profile is recommended because it works in both **My games** and **Recent**.
-3. Choose **Build plan**. Review the current and proposed cover previews and clear the **Apply** checkbox for any game you do not want changed.
-4. Choose **Apply selected** and confirm. Every original is verified and backed up before replacement.
+1. Filter by **All**, **Steam**, **Epic Games**, or **Added by hand**, or search by title. Tiles marked **Low-res** are below the configured size.
+2. Open **Settings** (gear icon) to add your SteamGridDB API key and choose the cover shape (**Square 600×600**, recommended because it works in both **My games** and **Recent**, or **Poster 600×900**), which covers to replace, and whether to allow upscaling.
+3. Choose **Find covers**. Tiles with a better cover are marked **New cover**; select one to compare the current and new cover side by side. Untick any game you want to keep as it is.
+4. Choose **Apply** and confirm. Every original is verified and backed up before replacement.
 
-Select a game and use **Restore latest** to restore its newest verified backup. Long-running scan, plan, apply, and restore operations can be cancelled. The GUI and CLI share `%APPDATA%\XboxArtSync\config.json`, metadata caches, backup manifests, and safety checks.
+Select a replaced game and use **Restore original** to put back its newest verified backup. Long operations show progress and can be cancelled. Shortcuts: **F5** scans again, **Ctrl+F** searches, **Esc** closes the panel or dialog. The GUI and CLI share `%APPDATA%\XboxArtSync\config.json`, metadata caches, backup manifests, and safety checks.
 
 ## Supported libraries and artwork sources
 
