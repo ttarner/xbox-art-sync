@@ -1,147 +1,77 @@
-using System.Globalization;
-using System.IO;
 using XboxArtSync.Core;
 using XboxArtSync.Infrastructure;
 
 namespace XboxArtSync.Gui.ViewModels;
 
-public sealed class SettingsViewModel : ViewModelBase
+public sealed record Choice<T>(T Value, string Label, string? Hint = null);
+
+/// <summary>The settings form. Edits stay local until <see cref="ToConfiguration"/> is called on save.</summary>
+public sealed class SettingsViewModel : ObservableObject
 {
     private string _librariesDirectory = string.Empty;
     private string _apiKey = string.Empty;
-    private bool _saveApiKey;
-    private ArtworkProfile _artworkProfile = ArtworkProfile.XboxSquare;
-    private int _targetWidth = 600;
-    private int _targetHeight = 600;
-    private int _minimumWidth = 400;
-    private int _minimumHeight = 400;
-    private SelectionPolicy _selectionPolicy = SelectionPolicy.LowResolution;
+    private bool _rememberKey;
+    private Choice<ArtworkProfile>? _profile;
+    private Choice<SelectionPolicy>? _policy;
     private bool _allowUpscale;
-    private bool _updatingProfile;
+    private bool _preferOfficial = true;
+    private IReadOnlyList<Choice<ArtworkProfile>> _profiles = [];
 
-    public IReadOnlyList<SelectionPolicy> AvailablePolicies { get; } = Enum.GetValues<SelectionPolicy>();
-    public IReadOnlyList<ArtworkProfile> AvailableProfiles { get; } = Enum.GetValues<ArtworkProfile>();
+    public IReadOnlyList<Choice<ArtworkProfile>> Profiles { get => _profiles; private set => Set(ref _profiles, value); }
 
-    public string LibrariesDirectory
+    public IReadOnlyList<Choice<SelectionPolicy>> Policies { get; } =
+    [
+        new(SelectionPolicy.LowResolution, "Low-resolution covers", "Recommended"),
+        new(SelectionPolicy.Missing, "Only games without a cover"),
+        new(SelectionPolicy.Unmanaged, "Every cover not set by XboxArtSync"),
+        new(SelectionPolicy.Always, "Every cover, every time"),
+    ];
+
+    public string LibrariesDirectory { get => _librariesDirectory; set => Set(ref _librariesDirectory, value); }
+    public string ApiKey { get => _apiKey; set => Set(ref _apiKey, value); }
+    public bool RememberKey { get => _rememberKey; set => Set(ref _rememberKey, value); }
+    public Choice<ArtworkProfile>? Profile { get => _profile; set => Set(ref _profile, value); }
+    public Choice<SelectionPolicy>? Policy { get => _policy; set => Set(ref _policy, value); }
+    public bool AllowUpscale { get => _allowUpscale; set => Set(ref _allowUpscale, value); }
+    public bool PreferOfficial { get => _preferOfficial; set => Set(ref _preferOfficial, value); }
+
+    public void Load(ToolConfiguration config, string? sessionApiKey)
     {
-        get => _librariesDirectory;
-        set => SetField(ref _librariesDirectory, value);
-    }
-
-    public string ApiKey
-    {
-        get => _apiKey;
-        set => SetField(ref _apiKey, value);
-    }
-
-    public bool SaveApiKey
-    {
-        get => _saveApiKey;
-        set => SetField(ref _saveApiKey, value);
-    }
-
-    public ArtworkProfile ArtworkProfile
-    {
-        get => _artworkProfile;
-        set
+        var profiles = new List<Choice<ArtworkProfile>>
         {
-            if (SetField(ref _artworkProfile, value) && !_updatingProfile)
-            {
-                OnProfileChanged(value);
-            }
-        }
+            new(ArtworkProfile.XboxSquare, "Square", "600 × 600"),
+            new(ArtworkProfile.Poster, "Poster", "600 × 900"),
+        };
+        var current = ArtworkProfileSettings.Infer(config);
+        if (current == ArtworkProfile.Custom)
+            profiles.Add(new(ArtworkProfile.Custom, "Custom", $"{config.TargetWidth} × {config.TargetHeight} from config.json"));
+        Profiles = profiles;
+        Profile = profiles.First(p => p.Value == current);
+
+        LibrariesDirectory = config.LibrariesDirectory ?? config.CacheDirectory ?? AppPaths.DefaultLibrariesDirectory;
+        ApiKey = sessionApiKey ?? config.ApiKey ?? string.Empty;
+        RememberKey = !string.IsNullOrWhiteSpace(config.ApiKey);
+        Policy = Policies.FirstOrDefault(p => p.Value == config.SelectionPolicy) ?? Policies[0];
+        AllowUpscale = config.AllowUpscale;
+        PreferOfficial = config.PreferOfficialArtwork;
     }
 
-    public int TargetWidth
-    {
-        get => _targetWidth;
-        set => SetField(ref _targetWidth, value);
-    }
-
-    public int TargetHeight
-    {
-        get => _targetHeight;
-        set => SetField(ref _targetHeight, value);
-    }
-
-    public int MinimumWidth
-    {
-        get => _minimumWidth;
-        set => SetField(ref _minimumWidth, value);
-    }
-
-    public int MinimumHeight
-    {
-        get => _minimumHeight;
-        set => SetField(ref _minimumHeight, value);
-    }
-
-    public SelectionPolicy SelectionPolicy
-    {
-        get => _selectionPolicy;
-        set => SetField(ref _selectionPolicy, value);
-    }
-
-    public bool AllowUpscale
-    {
-        get => _allowUpscale;
-        set => SetField(ref _allowUpscale, value);
-    }
-
-    public void LoadFrom(ToolConfiguration config)
-    {
-        _updatingProfile = true;
-        try
-        {
-            LibrariesDirectory = config.LibrariesDirectory ?? config.CacheDirectory ?? AppPaths.DefaultLibrariesDirectory;
-            ApiKey = config.ApiKey ?? string.Empty;
-            SaveApiKey = !string.IsNullOrWhiteSpace(config.ApiKey);
-            ArtworkProfile = ArtworkProfileSettings.Infer(config);
-            TargetWidth = config.TargetWidth;
-            TargetHeight = config.TargetHeight;
-            MinimumWidth = config.MinimumWidth;
-            MinimumHeight = config.MinimumHeight;
-            SelectionPolicy = config.SelectionPolicy;
-            AllowUpscale = config.AllowUpscale;
-        }
-        finally
-        {
-            _updatingProfile = false;
-        }
-    }
-
+    /// <summary>Builds and validates the configuration to save. Throws <see cref="ArgumentException"/>-style errors when invalid.</summary>
     public ToolConfiguration ToConfiguration(ToolConfiguration original)
     {
         var config = original with
         {
             LibrariesDirectory = string.IsNullOrWhiteSpace(LibrariesDirectory) ? null : LibrariesDirectory.Trim(),
-            TargetWidth = TargetWidth,
-            TargetHeight = TargetHeight,
-            MinimumWidth = MinimumWidth,
-            MinimumHeight = MinimumHeight,
-            SelectionPolicy = SelectionPolicy,
+            SelectionPolicy = Policy?.Value ?? original.SelectionPolicy,
             AllowUpscale = AllowUpscale,
-            ApiKey = SaveApiKey && !string.IsNullOrWhiteSpace(ApiKey) ? ApiKey : original.ApiKey
+            PreferOfficialArtwork = PreferOfficial,
+            ApiKey = RememberKey && !string.IsNullOrWhiteSpace(ApiKey) ? ApiKey.Trim() : null,
         };
-
-        // The GUI has no fit-mode control, so a named profile also decides the fit mode
-        // (this moves older square configs from Crop to Blur).
-        if (ArtworkProfile != ArtworkProfile.Custom)
-            config = config with { FitMode = ArtworkProfileSettings.Apply(config, ArtworkProfile).FitMode };
+        var profile = Profile?.Value ?? ArtworkProfile.XboxSquare;
+        if (profile != ArtworkProfile.Custom)
+            config = ArtworkProfileSettings.Apply(config, profile);
         config = config with { ArtworkProfile = ArtworkProfileSettings.Infer(config) };
         ConfigurationService.Validate(config);
         return config;
-    }
-
-    private void OnProfileChanged(ArtworkProfile profile)
-    {
-        if (profile == ArtworkProfile.Custom) return;
-
-        var dummy = new ToolConfiguration();
-        dummy = ArtworkProfileSettings.Apply(dummy, profile);
-        TargetWidth = dummy.TargetWidth;
-        TargetHeight = dummy.TargetHeight;
-        MinimumWidth = dummy.MinimumWidth;
-        MinimumHeight = dummy.MinimumHeight;
     }
 }
